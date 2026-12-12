@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Social - Cumpleaños</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; background: #111; color: #fff; text-align: center; padding: 20px; margin: 0; }
+        .card { background: #1e1e1e; border-radius: 16px; padding: 20px; margin: 15px auto; max-width: 400px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+        .nota { font-size: 4rem; font-weight: bold; color: #f5c518; margin: 10px 0; }
+        button { width: 100%; padding: 15px; margin: 8px 0; border: none; border-radius: 10px; font-size: 1.1rem; font-weight: bold; cursor: pointer; }
+        .btn-up { background: #2ecc71; color: #000; }
+        .btn-down { background: #e74c3c; color: #fff; }
+        .btn-admin { background: #3498db; color: #fff; }
+        input { width: 90%; padding: 12px; margin: 8px 0; border-radius: 8px; border: none; font-size: 1rem; }
+        .hidden { display: none !important; }
+
+        /* Alerta a pantalla completa */
+        #modal-alerta { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(200, 0, 0, 0.95); z-index: 999; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 20px; box-sizing: border-box; animation: parpadeo 1s infinite; }
+        @keyframes parpadeo { 50% { background: rgba(140, 0, 0, 0.95); } }
+        .logs { text-align: left; font-size: 0.9rem; color: #bbb; max-height: 150px; overflow-y: auto; }
+    </style>
+</head>
+<body>
+
+    <!-- PANTALLA 1: LOGIN -->
+    <div id="vista-login" class="card">
+        <h2>Acceso al Sistema</h2>
+        <input type="text" id="input-nombre" placeholder="Tu nombre...">
+        <select id="select-rol" style="width: 96%; padding: 12px; margin: 8px 0; border-radius: 8px;">
+            <option value="invitado">Soy Invitado/a</option>
+            <option value="cumpleanera">Soy la Cumpleañera</option>
+            <option value="admin">Administrador (Control)</option>
+        </select>
+        <input type="password" id="input-pass" class="hidden" placeholder="Contraseña Admin">
+        <button class="btn-admin" onclick="entrar()">Entrar</button>
+    </div>
+
+    <!-- PANTALLA 2: JUEGO (INVITADO Y CUMPLEAÑERA) -->
+    <div id="vista-juego" class="hidden">
+        <div class="card">
+            <div id="badge-rol" style="color: #888; font-size: 0.9rem;"></div>
+            <div class="nota" id="display-nota">4.50 ★</div>
+            <div>Objetivo para la tarta: <strong id="display-objetivo">4.80 ★</strong></div>
+        </div>
+
+        <!-- Botones solo para invitados -->
+        <div id="controles-invitado" class="card hidden">
+            <p>Evalúa su comportamiento en tiempo real:</p>
+            <button class="btn-up" onclick="votar(0.05)">▲ Subir (+0.05 ★)</button>
+            <button class="btn-down" onclick="votar(-0.05)">▼ Bajar (-0.05 ★)</button>
+            <p id="msg-cooldown" style="color: #f5c518; font-size: 0.85rem;"></p>
+        </div>
+
+        <!-- Historial en vivo -->
+        <div class="card">
+            <h4>Registro en directo</h4>
+            <div class="logs" id="lista-logs"></div>
+        </div>
+    </div>
+
+    <!-- PANTALLA 3: TU PANEL DE CONTROL EN EL MÓVIL -->
+    <div id="vista-admin" class="card hidden">
+        <h3>Panel de Control (En Vivo)</h3>
+        <div class="nota" id="admin-nota" style="font-size: 2.5rem;">4.50 ★</div>
+
+        <button class="btn-up" onclick="adminAccion('ajustar_puntos', {delta: 0.2})">+0.20 ★ Bonus</button>
+        <button class="btn-down" onclick="adminAccion('ajustar_puntos', {delta: -0.2})">-0.20 ★ Penalización</button>
+
+        <hr style="border-color: #333; margin: 15px 0;">
+        <h4>Lanzar Alerta a Todos</h4>
+        <input type="text" id="alerta-titulo" placeholder="Título (ej. ALERTA DE CRINGE)">
+        <input type="text" id="alerta-msg" placeholder="Reto (ej. Tienes 15s para brindar)">
+        <button class="btn-down" onclick="lanzarAlerta()">🚨 ACTIVAR ALERTA</button>
+        <button style="background: #555; color: #fff;" onclick="adminAccion('alerta_off')">Quitar Alerta</button>
+
+        <hr style="border-color: #333; margin: 15px 0;">
+        <button style="background: #f5c518; color: #000;" onclick="adminAccion('cambiar_fase', {fase: 'final'})">🏁 Finalizar Fiesta</button>
+        <button style="background: #333; color: #aaa;" onclick="adminAccion('reset')">Resetear Partida</button>
+    </div>
+
+    <!-- MODAL DE ALERTA EN VIVO -->
+    <div id="modal-alerta" class="hidden">
+        <h1 id="modal-titulo" style="font-size: 2.2rem;">¡ALERTA!</h1>
+        <p id="modal-texto" style="font-size: 1.3rem;"></p>
+    </div>
+
+    <script>
+        const socket = io();
+        let miNombre = "";
+        let miRol = "";
+        let adminPass = "";
+        let puedeVotar = true;
+
+        document.getElementById('select-rol').addEventListener('change', (e) => {
+            document.getElementById('input-pass').classList.toggle('hidden', e.target.value !== 'admin');
+        });
+
+        function entrar() {
+            miNombre = document.getElementById('input-nombre').value.trim() || "Invitado";
+            miRol = document.getElementById('select-rol').value;
+            adminPass = document.getElementById('input-pass').value;
+
+            document.getElementById('vista-login').classList.add('hidden');
+
+            if (miRol === 'admin') {
+                document.getElementById('vista-admin').classList.remove('hidden');
+            } else {
+                document.getElementById('vista-juego').classList.remove('hidden');
+                document.getElementById('badge-rol').innerText = miRol === 'cumpleanera' ? `👑 Perfil de ${miNombre}` : `👤 Evaluador: ${miNombre}`;
+                if (miRol === 'invitado') {
+                    document.getElementById('controles-invitado').classList.remove('hidden');
+                }
+            }
+            socket.emit('conectar_usuario');
+        }
+
+        function votar(delta) {
+            if (!puedeVotar) return;
+            socket.emit('votar', { nombre: miNombre, delta: delta });
+
+            // Cooldown de 15 segundos para evitar spam
+            puedeVotar = false;
+            document.getElementById('msg-cooldown').innerText = "Voto registrado. Espera 15s...";
+            setTimeout(() => {
+                puedeVotar = true;
+                document.getElementById('msg-cooldown').innerText = "";
+            }, 15000);
+        }
+
+        function lanzarAlerta() {
+            const titulo = document.getElementById('alerta-titulo').value || "¡ALERTA DE SISTEMA!";
+            const mensaje = document.getElementById('alerta-msg').value || "Completa el reto para evitar penalización.";
+            adminAccion('alerta_on', { titulo, mensaje });
+        }
+
+        function adminAccion(tipo, extra = {}) {
+            socket.emit('admin_accion', { password: adminPass, tipo, ...extra });
+        }
+
+        // Escuchar actualizaciones en tiempo real desde Python
+        socket.on('actualizar_estado', (estado) => {
+            document.getElementById('display-nota').innerText = estado.puntuacion.toFixed(2) + " ★";
+            document.getElementById('admin-nota').innerText = estado.puntuacion.toFixed(2) + " ★";
+
+            // Actualizar logs
+            const logsDiv = document.getElementById('lista-logs');
+            logsDiv.innerHTML = estado.logs.map(l => `<div>• ${l}</div>`).join('');
+
+            // Gestionar modal de alerta y vibración
+            const modal = document.getElementById('modal-alerta');
+            if (estado.alerta.activa && miRol !== 'admin') {
+                document.getElementById('modal-titulo').innerText = estado.alerta.titulo;
+                document.getElementById('modal-texto').innerText = estado.alerta.mensaje;
+                modal.classList.remove('hidden');
+                if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+            } else {
+                modal.classList.add('hidden');
+            }
+
+            // Pantalla final
+            if (estado.fase === 'final' && miRol !== 'admin') {
+                const exito = estado.puntuacion >= estado.objetivo;
+                document.getElementById('vista-juego').innerHTML = `
+                    <div class="card">
+                        <h1>${exito ? '🎉 ¡OBJETIVO SUPERADO!' : '💀 SISTEMA BLOQUEADO'}</h1>
+                        <div class="nota">${estado.puntuacion.toFixed(2)} ★</div>
+                        <p>${exito ? 'Has demostrado ser digna de tu regalo. Mira debajo de...' : 'No has llegado al 4.80 ★. Para desbloquear tu regalo debes hacer una prueba final...'}</p>
+                    </div>
+                `;
+            }
+        });
+    </script>
+</body>
+</html>
