@@ -1,14 +1,33 @@
 from flask import Flask, render_template, request
 from flask_socketio import SocketIO, emit
 import time
+import json
+import os
+
+ARCHIVO_DATOS = "estado.json"
+
+
+def cargar_estado(estado_por_defecto):
+    if os.path.exists(ARCHIVO_DATOS):
+        try:
+            with open(ARCHIVO_DATOS, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return estado_por_defecto
+
+
+def guardar_estado(estado):
+    with open(ARCHIVO_DATOS, "w", encoding="utf-8") as f:
+        json.dump(estado, f, ensure_ascii=False, indent=2)
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'clave_super_secreta_cumple'
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 # Estado global de la fiesta en memoria
-estado_fiesta = {
-    "puntuacion": 4.50,
+estado_fiesta = cargar_estado({  
+  "puntuacion": 4.50,
     "objetivo": 4.80,
     "fase": "jugando",  # esperando, jugando, final
     "alerta": {
@@ -17,7 +36,7 @@ estado_fiesta = {
         "mensaje": ""
     },
     "logs": []
-}
+})
 
 @app.route('/')
 def index():
@@ -47,6 +66,7 @@ def handle_vote(data):
     estado_fiesta["logs"] = estado_fiesta["logs"][:15]  # Guardar solo los últimos 15
     
     # Enviar la actualización a TODOS los móviles conectados
+    guardar_estado(estado_fiesta)
     emit('actualizar_estado', estado_fiesta, broadcast=True)
 
 # Acciones exclusivas de tu móvil (Administrador)
@@ -75,8 +95,9 @@ def handle_admin(data):
         estado_fiesta["fase"] = "jugando"
         estado_fiesta["alerta"]["activa"] = False
         estado_fiesta["logs"] = ["Sistema reiniciado."]
-
-    emit('actualizar_estado', estado_fiesta, broadcast=True)
+	
+	guardar_estado(estado_fiesta)
+   emit('actualizar_estado', estado_fiesta, broadcast=True)
 
 if __name__ == '__main__':
     socketio.run(app, host='0.0.0.0', port=5000, debug=True)
