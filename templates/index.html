@@ -13,8 +13,10 @@
         .btn-up { background: #2ecc71; color: #000; }
         .btn-down { background: #e74c3c; color: #fff; }
         .btn-admin { background: #3498db; color: #fff; }
+        .btn-start { background: #f5c518; color: #000; font-size: 1.2rem; }
         input { width: 90%; padding: 12px; margin: 8px 0; border-radius: 8px; border: none; font-size: 1rem; }
         .hidden { display: none !important; }
+        .dedicatoria { text-align: left; line-height: 1.5; color: #ddd; background: #151515; padding: 15px; border-radius: 12px; border-left: 4px solid #f5c518; margin: 15px 0; }
 
         /* Alerta a pantalla completa */
         #modal-alerta { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(200, 0, 0, 0.95); z-index: 999; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 20px; box-sizing: border-box; animation: parpadeo 1s infinite; }
@@ -24,8 +26,20 @@
 </head>
 <body>
 
+    <!-- PANTALLA 0: DEDICATORIA INICIAL -->
+    <div id="vista-bienvenida" class="card">
+        <div style="font-size: 2.5rem;">🎂✨</div>
+        <h2>¡Feliz Cumpleaños!</h2>
+        <div class="dedicatoria">
+            <p><strong>Para [Nombre de tu amiga]:</strong></p>
+            <p>Hoy toca celebrar a lo grande. Hemos preparado este sistema en directo para puntuar tus momentos de la noche, lanzarte retos sorpresa y ver si llegas a la tarta...</p>
+            <p style="margin-bottom: 0;">¡Que empiece el juego!</p>
+        </div>
+        <button class="btn-start" onclick="irALogin()">Entrar al juego ▶</button>
+    </div>
+
     <!-- PANTALLA 1: LOGIN -->
-    <div id="vista-login" class="card">
+    <div id="vista-login" class="card hidden">
         <h2>Acceso al Sistema</h2>
         <input type="text" id="input-nombre" placeholder="Tu nombre...">
         <select id="select-rol" style="width: 96%; padding: 12px; margin: 8px 0; border-radius: 8px;">
@@ -92,6 +106,11 @@
         let miRol = "";
         let adminPass = "";
         let puedeVotar = true;
+
+        function irALogin() {
+            document.getElementById('vista-bienvenida').classList.add('hidden');
+            document.getElementById('vista-login').classList.remove('hidden');
+        }
 
         document.getElementById('select-rol').addEventListener('change', (e) => {
             document.getElementById('input-pass').classList.toggle('hidden', e.target.value !== 'admin');
